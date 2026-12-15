@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<!-- This product includes the XR Engine software developed by Niantic Spatial, Inc. Copyright © 2026 Niantic Spatial, Inc. All rights reserved. Provided "AS IS" without warranty of any kind. License: https://github.com/8thwall/engine/blob/main/LICENSE -->
+<html lang="en-us">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>AR Walkthrough</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #140e22; color: #fff4e2;
+      font-family: "Trebuchet MS", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    #xr-pose-canvas {
+      position: fixed; inset: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none;
+    }
+
+    #xr-slam-canvas {
+      position: fixed; inset: 0; width: 320px; height: 240px;
+      opacity: 0; pointer-events: none; z-index: 0;
+    }
+
+    #ar-overlay-root {
+      position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden;
+      background: transparent;
+    }
+
+    #camera-video {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 1; display: none; background: #000;
+    }
+
+    #unity-canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      display: block; z-index: 2; background: transparent; touch-action: none;
+    }
+
+    #hud-top {
+      position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; left: 14px;
+      z-index: 10; display: none; align-items: center; justify-content: flex-end;
+      gap: 10px; pointer-events: none;
+    }
+
+    .hud-btn {
+      pointer-events: auto;
+      background: rgba(34, 21, 46, 0.72);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 196, 132, 0.34);
+      color: #fff4e2; border-radius: 999px;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.03em;
+      padding: 10px 16px; line-height: 1; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(15, 8, 24, 0.35);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .hud-btn:active { transform: scale(0.95); }
+    .hud-btn.exit {
+      background: rgba(186, 63, 56, 0.84);
+      border-color: rgba(255, 196, 176, 0.45);
+      color: #fff7f2;
+    }
+
+    #start-screen {
+      position: absolute; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px; text-align: center;
+      background: radial-gradient(circle at 50% 20%, rgba(234, 111, 71, 0.38), rgba(55, 28, 64, 0.92) 55%, rgba(20, 14, 34, 0.98) 100%);
+    }
+
+    #start-card {
+      max-width: 340px; width: 100%;
+      background: rgba(28, 19, 43, 0.78);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 184, 108, 0.28);
+      border-radius: 26px; padding: 32px 24px;
+      box-shadow: 0 22px 54px rgba(10, 5, 20, 0.55);
+    }
+
+    #start-card h1 {
+      margin: 0 0 22px;
+      font-size: 26px; font-weight: 800; letter-spacing: 0.02em;
+      color: #fff4e2;
+      text-shadow: 0 2px 16px rgba(255, 160, 92, 0.35);
+    }
+
+    #loading-bar-wrap {
+      width: 100%; height: 6px; border-radius: 999px;
+      background: rgba(255, 224, 194, 0.14); overflow: hidden;
+    }
+
+    #loading-bar-fill {
+      width: 0%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #ea6f47, #ffb86c);
+      transition: width 0.15s ease;
+    }
+
+    #start-ar-btn {
+      width: 100%; padding: 14px 20px; border: none; border-radius: 999px;
+      background: linear-gradient(135deg, #ea6f47, #f59e0b);
+      color: #fff9f0; font-size: 16px; font-weight: 800; letter-spacing: 0.03em;
+      cursor: pointer; display: none; align-items: center; justify-content: center;
+      box-shadow: 0 10px 28px rgba(234, 111, 71, 0.42);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    #start-ar-btn:active { transform: scale(0.97); }
+    #start-ar-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    #secure-warning {
+      margin-top: 14px; font-size: 12px; color: #ffb86c; display: none; line-height: 1.4;
+    }
+    #load-error {
+      margin-top: 14px; font-size: 12px; color: #fca5a5; display: none; line-height: 1.4;
+    }
+
+    #xr-attribution {
+      position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 16px; right: 16px;
+      text-align: center; font-size: 11px; color: rgba(255, 244, 226, 0.55); line-height: 1.4;
+    }
+    #xr-attribution a {
+      color: rgba(255, 196, 132, 0.78); text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="xr-pose-canvas"></canvas>
+  <canvas id="xr-slam-canvas" width="320" height="240"></canvas>
+
+  <div id="ar-overlay-root">
+    <video id="camera-video" playsinline muted autoplay></video>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+
+    <div id="hud-top">
+      <button id="btn-recenter" class="hud-btn" type="button">Recenter</button>
+      <button id="btn-exit-ar" class="hud-btn exit" type="button">Exit AR</button>
+    </div>
+
+    <div id="start-screen">
+      <div id="start-card">
+        <h1>AR Walkthrough</h1>
+        <div id="loading-bar-wrap"><div id="loading-bar-fill"></div></div>
+        <button id="start-ar-btn" type="button">Enter AR</button>
+        <div id="secure-warning">HTTPS required for mobile AR.</div>
+        <div id="load-error"></div>
+      </div>
+      <div id="xr-attribution" title="Copyright © 2026 Niantic Spatial, Inc. All rights reserved. Provided &quot;AS IS&quot; without warranty of any kind.">
+        XR Engine by Niantic Spatial, Inc. &middot; <a href="https://github.com/8thwall/engine/blob/main/LICENSE" target="_blank" rel="noopener">License &amp; Notice</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const overlayRoot = document.getElementById("ar-overlay-root");
+      const xrPoseCanvas = document.getElementById("xr-pose-canvas");
+      const xrSlamCanvas = document.getElementById("xr-slam-canvas");
+      const unityCanvas = document.getElementById("unity-canvas");
+      const cameraVideo = document.getElementById("camera-video");
+      const startScreen = document.getElementById("start-screen");
+      const startBtn = document.getElementById("start-ar-btn");
+      const loadingWrap = document.getElementById("loading-bar-wrap");
+      const loadingFill = document.getElementById("loading-bar-fill");
+      const secureWarning = document.getElementById("secure-warning");
+      const loadError = document.getElementById("load-error");
+      const hudTop = document.getElementById("hud-top");
+      const btnRecenter = document.getElementById("btn-recenter");
+      const btnExitAr = document.getElementById("btn-exit-ar");
+
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (!window.isSecureContext && isMobile) {
+        secureWarning.style.display = "block";
+      }
+
+      // Stop WebXR from firing select events when tapping DOM HUD controls.
+      [btnRecenter, btnExitAr, startBtn].forEach((el) => {
+        el.addEventListener("beforexrselect", (ev) => ev.preventDefault());
+      });
+
+      const bridge = {
+        trackingState: 0, // 0=Idle/Desktop, 1=WebXR6DoF, 2=MobileIMUStep, 3=Error, 4=VisualSLAM6DoF
+        userStarted: false,
+        hasPose: false,
+        posX: 0, posY: 0, posZ: 0,
+        rotX: 0, rotY: 0, rotZ: 0, rotW: 1,
+        fov: 60,
+        moveX: 0, moveY: 0,
+        passthrough: false,
+        recenterRequested: false,
+        xrSession: null,
+        xrRefSpace: null,
+        xrGl: null,
+        xr8Running: false,
+        xr8ReceivedPose: false,
+        xr8Failed: false,
+        videoStream: null,
+        imuActive: false,
+        relSensor: null,
+        stepPosX: 0,
+        stepPosZ: 0,
+        stepVelX: 0,
+        stepVelZ: 0,
+        stepImpulseTimeRemaining: 0,
+        lastStepMs: 0,
+        gravityMag: 9.81,
+        smoothedLinearAccel: 0,
+        prevSmoothedAccel: 0,
+        lastStepLoopMs: 0,
+        stepLoopRunning: false,
+
+        init: function () {},
+
+        setPassthrough: async function (enabled) {
+          this.passthrough = !!enabled;
+          if (!this.xrSession && !this.xr8Running) {
+            if (this.passthrough) {
+              await this.startCameraVideo();
+            } else {
+              this.stopCameraVideo();
+            }
+          } else {
+            this.stopCameraVideo();
+          }
+        },
+
+        startCameraVideo: async function () {
+          if (this.videoStream) {
+            cameraVideo.style.display = "block";
+            return;
+          }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            return;
+          }
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: "environment" } },
+              audio: false
+            });
+            this.videoStream = stream;
+            cameraVideo.srcObject = stream;
+            cameraVideo.style.display = "block";
+            await cameraVideo.play().catch(() => {});
+          } catch (err) {
+            console.warn("Camera passthrough unavailable:", err);
+          }
+        },
+
+        stopCameraVideo: function () {
+          cameraVideo.style.display = "none";
+          if (this.videoStream) {
+            this.videoStream.getTracks().forEach((t) => t.stop());
+            this.videoStream = null;
+            cameraVideo.srcObject = null;
+          }
+        }
+      };
+
+      window.WebARBridge = bridge;
+
+      // --- IMU Quaternion Math (iOS / Non-ARCore Fallback) ---
+      function quatMultiply(a, b) {
+        return [
+          a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+          a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+          a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+          a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+        ];
+      }
+
+      function quatFromYXZ(x, y, z) {
+        const c1 = Math.cos(x * 0.5), s1 = Math.sin(x * 0.5);
+        const c2 = Math.cos(y * 0.5), s2 = Math.sin(y * 0.5);
+        const c3 = Math.cos(z * 0.5), s3 = Math.sin(z * 0.5);
+        return [
+          s1 * c2 * c3 + c1 * s2 * s3,
+          c1 * s2 * c3 - s1 * c2 * s3,
+          c1 * c2 * s3 - s1 * s2 * c3,
+          c1 * c2 * c3 + s1 * s2 * s3
+        ];
+      }
+
+      function quatFromAxisAngle(ax, ay, az, angleRad) {
+        const half = angleRad * 0.5;
+        const s = Math.sin(half);
+        return [ax * s, ay * s, az * s, Math.cos(half)];
+      }
+
+      function isFinitePose(px, py, pz, rx, ry, rz, rw) {
+        return Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz) &&
+               Number.isFinite(rx) && Number.isFinite(ry) && Number.isFinite(rz) && Number.isFinite(rw) &&
+               (rx * rx + ry * ry + rz * rz + rw * rw) > 1e-6;
+      }
+
+      const deg2rad = Math.PI / 180;
+      const qMinusHalfPiX = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+
+      function applyRightHandedQuat(qRh) {
+        const screenAngle = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * deg2rad;
+        const qScreen = quatFromAxisAngle(0, 0, 1, -screenAngle);
+        const qFinal = quatMultiply(quatMultiply(qRh, qMinusHalfPiX), qScreen);
+
+        const px = bridge.stepPosX;
+        const py = 0;
+        const pz = bridge.stepPosZ;
+        const rx = -qFinal[0];
+        const ry = -qFinal[1];
+        const rz = qFinal[2];
+        const rw = qFinal[3];
+        if (!isFinitePose(px, py, pz, rx, ry, rz, rw)) return;
+
+        bridge.rotX = rx;
+        bridge.rotY = ry;
+        bridge.rotZ = rz;
+        bridge.rotW = rw;
+        bridge.posX = px;
+        bridge.posY = py;
+        bridge.posZ = pz;
+        bridge.fov = 60;
+        bridge.hasPose = true;
+      }
+
+      function onDeviceOrientation(ev) {
+        if (bridge.xrSession || bridge.xr8Running || !bridge.imuActive) return;
+        if (ev.alpha == null || ev.beta == null || ev.gamma == null) return;
+        const alpha = ev.alpha * deg2rad;
+        const beta = ev.beta * deg2rad;
+        const gamma = ev.gamma * deg2rad;
+        const qEuler = quatFromYXZ(beta, alpha, -gamma);
+        applyRightHandedQuat(qEuler);
+      }
+
+      function stepMotionLoop(now) {
+        if (!bridge.imuActive || bridge.xrSession || bridge.xr8Running) {
+          bridge.stepLoopRunning = false;
+          return;
+        }
+        requestAnimationFrame(stepMotionLoop);
+
+        if (bridge.lastStepLoopMs === 0) {
+          bridge.lastStepLoopMs = now;
+          return;
+        }
+        const dt = Math.min(0.05, Math.max(0.001, (now - bridge.lastStepLoopMs) * 0.001));
+        bridge.lastStepLoopMs = now;
+
+        if (bridge.stepImpulseTimeRemaining > 0) {
+          const stepDt = Math.min(dt, bridge.stepImpulseTimeRemaining);
+          bridge.stepPosX += bridge.stepVelX * stepDt;
+          bridge.stepPosZ += bridge.stepVelZ * stepDt;
+          bridge.stepImpulseTimeRemaining -= stepDt;
+          bridge.posX = bridge.stepPosX;
+          bridge.posZ = bridge.stepPosZ;
+        }
+      }
+
+      function onDeviceMotion(ev) {
+        if (bridge.xrSession || bridge.xr8Running || !bridge.imuActive) return;
+        const hasLinear = ev.acceleration &&
+          (ev.acceleration.x != null || ev.acceleration.y != null || ev.acceleration.z != null);
+        let rawLinear = 0;
+
+        if (hasLinear) {
+          rawLinear = Math.hypot(
+            ev.acceleration.x || 0,
+            ev.acceleration.y || 0,
+            ev.acceleration.z || 0
+          );
+        } else if (ev.accelerationIncludingGravity) {
+          const accG = ev.accelerationIncludingGravity;
+          const mag = Math.hypot(accG.x || 0, accG.y || 0, accG.z || 0);
+          bridge.gravityMag = bridge.gravityMag * 0.92 + mag * 0.08;
+          rawLinear = Math.abs(mag - bridge.gravityMag);
+        } else {
+          return;
+        }
+
+        if (!Number.isFinite(rawLinear)) return;
+
+        bridge.smoothedLinearAccel = bridge.smoothedLinearAccel * 0.7 + rawLinear * 0.3;
+        const now = performance.now();
+        const threshold = 2.0;
+
+        if (bridge.smoothedLinearAccel > threshold && bridge.prevSmoothedAccel <= threshold && (now - bridge.lastStepMs) > 380) {
+          bridge.lastStepMs = now;
+          const qx = bridge.rotX, qy = bridge.rotY, qz = bridge.rotZ, qw = bridge.rotW;
+          const fwdX = 2 * (qx * qz + qw * qy);
+          const fwdZ = 1 - 2 * (qx * qx + qy * qy);
+          const len = Math.hypot(fwdX, fwdZ);
+          if (len > 0.001 && Number.isFinite(len)) {
+            const strideDuration = 0.35;
+            const strideSpeed = 0.65 / strideDuration;
+            bridge.stepVelX = (fwdX / len) * strideSpeed;
+            bridge.stepVelZ = (fwdZ / len) * strideSpeed;
+            bridge.stepImpulseTimeRemaining = strideDuration;
+          }
+        }
+        bridge.prevSmoothedAccel = bridge.smoothedLinearAccel;
+      }
+
+      async function tryStartRelativeOrientationSensor() {
+        if (typeof RelativeOrientationSensor === "undefined") return false;
+        try {
+          const sensor = new RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
+          sensor.addEventListener("reading", () => {
+            if (!bridge.xrSession && !bridge.xr8Running && bridge.imuActive &&
+                sensor.quaternion && sensor.quaternion.length === 4) {
+              applyRightHandedQuat(sensor.quaternion);
+            }
+          });
+          sensor.addEventListener("error", () => {
+            bridge.relSensor = null;
+          });
+          sensor.start();
+          bridge.relSensor = sensor;
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      async function requestIosMotionPermissions() {
+        try {
+          if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res !== "granted") {
+              console.warn("DeviceOrientation permission not granted:", res);
+              return false;
+            }
+          }
+          if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+            await DeviceMotionEvent.requestPermission().catch(() => {});
+          }
+          return true;
+        } catch (err) {
+          console.warn("Motion permission error:", err);
+          return false;
+        }
+      }
+
+      async function startImuListeners(enableStepLoop) {
+        const relOk = await tryStartRelativeOrientationSensor();
+        if (!relOk && !bridge.imuActive) {
+          window.addEventListener("deviceorientation", onDeviceOrientation, true);
+        }
+        if (!bridge.imuActive) {
+          if (enableStepLoop) {
+            window.addEventListener("devicemotion", onDeviceMotion, true);
+          }
+          bridge.imuActive = true;
+        }
+        if (enableStepLoop && !bridge.stepLoopRunning) {
+          bridge.stepLoopRunning = true;
+          bridge.lastStepLoopMs = 0;
+          requestAnimationFrame(stepMotionLoop);
+        }
+      }
+
+      async function startImuFallback() {
+        await startImuListeners(true);
+        bridge.trackingState = 2;
+        return true;
+      }
+
+      function stopImuFallback() {
+        window.removeEventListener("deviceorientation", onDeviceOrientation, true);
+        window.removeEventListener("devicemotion", onDeviceMotion, true);
+        if (bridge.relSensor) {
+          try { bridge.relSensor.stop(); } catch (_) {}
+          bridge.relSensor = null;
+        }
+        bridge.imuActive = false;
+        bridge.stepLoopRunning = false;
+      }
+
+      // --- Tier 2: 8th Wall VIO SLAM (Primary iOS / Non-WebXR 6DoF, no hit-test) ---
+      let xr8LoadPromise = null;
+
+      async function isWebXrImmersiveArSupported() {
+        if (!navigator.xr || typeof navigator.xr.isSessionSupported !== "function") {
+          return false;
+        }
+        try {
+          return await navigator.xr.isSessionSupported("immersive-ar");
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function preload8thWallIfNeeded() {
+        if (xr8LoadPromise) return xr8LoadPromise;
+        xr8LoadPromise = new Promise((resolve) => {
+          if (window.XR8) {
+            resolve(window.XR8);
+            return;
+          }
+          let settled = false;
+          const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener("xrloaded", onLoaded);
+            clearTimeout(timer);
+            resolve(val);
+          };
+          const onLoaded = () => finish(window.XR8 || null);
+          window.addEventListener("xrloaded", onLoaded);
+          const timer = setTimeout(() => finish(window.XR8 || null), 12000);
+
+          const xrScript = document.createElement("script");
+          xrScript.src = "https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/xr.js";
+          xrScript.async = true;
+          xrScript.crossOrigin = "anonymous";
+          xrScript.setAttribute("data-preload-chunks", "slam");
+          xrScript.onerror = () => finish(null);
+          document.head.appendChild(xrScript);
+        });
+        return xr8LoadPromise;
+      }
+
+      if (isMobile) {
+        isWebXrImmersiveArSupported().then((supported) => {
+          if (!supported) {
+            preload8thWallIfNeeded();
+          }
+        });
+      }
+
+      function stop8thWallSlam() {
+        if (bridge.xr8Running && window.XR8) {
+          try {
+            window.XR8.stop();
+            window.XR8.clearCameraPipelineModules();
+          } catch (_) {}
+        }
+        bridge.xr8Running = false;
+        bridge.xr8ReceivedPose = false;
+        bridge.xr8Failed = false;
+      }
+
+      async function tryStart8thWallSlam() {
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          return false;
+        }
+        const xr8 = await preload8thWallIfNeeded();
+        if (!xr8 || !xr8.XrController || !xr8.XrConfig) {
+          return false;
+        }
+
+        stop8thWallSlam();
+        bridge.stopCameraVideo();
+        bridge.xr8Running = true;
+        bridge.xr8ReceivedPose = false;
+        bridge.xr8Failed = false;
+
+        try {
+          xr8.clearCameraPipelineModules();
+          xr8.XrController.configure({
+            disableWorldTracking: false,
+            scale: "responsive",
+            enableLighting: false,
+            enableWorldPoints: false,
+            imageTargets: []
+          });
+          xr8.XrController.updateCameraProjectionMatrix({
+            origin: { x: 0, y: 1.6, z: 0 },
+            facing: { w: 1, x: 0, y: 0, z: 0 }
+          });
+
+          const customSlamBridgeModule = {
+            name: "webar-unity-slam-bridge",
+            onCameraStatusChange: ({ status }) => {
+              if (status === "failed") {
+                bridge.xr8Failed = true;
+              }
+            },
+            onUpdate: ({ processCpuResult }) => {
+              if (!bridge.xr8Running) return;
+              const r = processCpuResult && processCpuResult.reality;
+              if (!r || !r.position || !r.rotation) return;
+
+              const p = r.position;
+              const o = r.rotation;
+              const px = p.x, py = p.y, pz = -p.z;
+              const rx = -o.x, ry = -o.y, rz = o.z, rw = o.w;
+              if (!isFinitePose(px, py, pz, rx, ry, rz, rw)) return;
+
+              bridge.posX = px;
+              bridge.posY = py;
+              bridge.posZ = pz;
+              bridge.rotX = rx;
+              bridge.rotY = ry;
+              bridge.rotZ = rz;
+              bridge.rotW = rw;
+
+              const m = r.intrinsics;
+              if (m && m[5] > 0.001) {
+                const fov = (2.0 * Math.atan(1.0 / m[5]) * 180.0) / Math.PI;
+                if (Number.isFinite(fov)) bridge.fov = fov;
+              }
+
+              if (!bridge.xr8ReceivedPose) {
+                bridge.recenterRequested = true;
+              }
+              bridge.xr8ReceivedPose = true;
+              bridge.hasPose = true;
+            },
+            onException: (err) => {
+              console.warn("8th Wall SLAM exception:", err);
+              if (!bridge.xr8ReceivedPose) {
+                bridge.xr8Failed = true;
+              }
+            }
+          };
+
+          xr8.addCameraPipelineModules([
+            xr8.XrController.pipelineModule(),
+            customSlamBridgeModule
+          ]);
+
+          xr8.run({
+            canvas: xrSlamCanvas,
+            allowedDevices: xr8.XrConfig.device().ANY,
+            cameraConfig: { direction: xr8.XrConfig.camera().BACK },
+            webgl2: true
+          });
+
+          const poseOk = await new Promise((resolve) => {
+            const startedAt = performance.now();
+            const timer = setInterval(() => {
+              if (!bridge.xr8Running || bridge.xr8Failed) {
+                clearInterval(timer);
+                resolve(false);
+                return;
+              }
+              if (bridge.xr8ReceivedPose) {
+                clearInterval(timer);
+                resolve(true);
+                return;
+              }
+              if (performance.now() - startedAt >= 6000) {
+                clearInterval(timer);
+                resolve(false);
+              }
+            }, 100);
+          });
+
+          if (poseOk) {
+            bridge.trackingState = 4; // VisualSLAM6DoF
+            bridge.recenterRequested = true;
+            return true;
+          }
+        } catch (err) {
+          console.warn("8th Wall SLAM start failed:", err);
+        }
+
+        stop8thWallSlam();
+        return false;
+      }
+
+      function returnToMenu() {
+        stop8thWallSlam();
+        stopImuFallback();
+        bridge.stopCameraVideo();
+        bridge.passthrough = false;
+        bridge.xrSession = null;
+        bridge.xrRefSpace = null;
+        bridge.hasPose = false;
+        bridge.trackingState = 0;
+        bridge.moveX = 0;
+        bridge.moveY = 0;
+        bridge.stepPosX = 0;
+        bridge.stepPosZ = 0;
+        bridge.stepImpulseTimeRemaining = 0;
+        hudTop.style.display = "none";
+        startScreen.style.display = "flex";
+        startBtn.disabled = false;
+        startBtn.style.display = "inline-flex";
+      }
+
+      // --- WebXR 6DoF via dom-overlay (Android Chrome ARCore) ---
+      function onXRFrame(time, frame) {
+        const session = frame.session;
+        if (!session || bridge.xrSession !== session) return;
+        session.requestAnimationFrame(onXRFrame);
+
+        const gl = bridge.xrGl;
+        const layer = session.renderState.baseLayer;
+        if (gl && layer) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+
+        if (!bridge.xrRefSpace) return;
+        const pose = frame.getViewerPose(bridge.xrRefSpace);
+        if (!pose) return;
+
+        const hasView = pose.views && pose.views.length > 0;
+        const tr = hasView ? pose.views[0].transform : pose.transform;
+        const p = tr.position;
+        const o = tr.orientation;
+
+        const px = p.x, py = p.y, pz = -p.z;
+        const rx = -o.x, ry = -o.y, rz = o.z, rw = o.w;
+        if (!isFinitePose(px, py, pz, rx, ry, rz, rw)) return;
+
+        bridge.posX = px;
+        bridge.posY = py;
+        bridge.posZ = pz;
+        bridge.rotX = rx;
+        bridge.rotY = ry;
+        bridge.rotZ = rz;
+        bridge.rotW = rw;
+
+        if (hasView) {
+          const m = pose.views[0].projectionMatrix;
+          if (m && m[5] > 0.001) {
+            const fov = (2.0 * Math.atan(1.0 / m[5]) * 180.0) / Math.PI;
+            if (Number.isFinite(fov)) bridge.fov = fov;
+          }
+        }
+        bridge.hasPose = true;
+      }
+
+      async function tryStartWebXR() {
+        if (!navigator.xr) return false;
+        let supported = false;
+        try {
+          supported = await navigator.xr.isSessionSupported("immersive-ar");
+        } catch (e) {
+          supported = false;
+        }
+        if (!supported) return false;
+
+        try {
+          const gl = xrPoseCanvas.getContext("webgl2", { alpha: true, antialias: false, xrCompatible: true }) ||
+                     xrPoseCanvas.getContext("webgl", { alpha: true, antialias: false, xrCompatible: true });
+          if (!gl) return false;
+          if (gl.makeXRCompatible) await gl.makeXRCompatible();
+          bridge.xrGl = gl;
+
+          const session = await navigator.xr.requestSession("immersive-ar", {
+            optionalFeatures: ["dom-overlay"],
+            domOverlay: { root: overlayRoot }
+          });
+
+          bridge.xrSession = session;
+          bridge.stopCameraVideo();
+          await session.updateRenderState({
+            baseLayer: new XRWebGLLayer(session, gl, {
+              alpha: true,
+              antialias: false,
+              depth: false,
+              stencil: false,
+              framebufferScaleFactor: 0.25
+            })
+          });
+
+          try {
+            bridge.xrRefSpace = await session.requestReferenceSpace("local");
+          } catch (_) {
+            bridge.xrRefSpace = await session.requestReferenceSpace("local-floor");
+          }
+
+          session.addEventListener("end", returnToMenu);
+
+          bridge.trackingState = 1;
+          bridge.hasPose = false;
+          bridge.recenterRequested = true;
+          session.requestAnimationFrame(onXRFrame);
+          return true;
+        } catch (err) {
+          console.warn("WebXR start failed:", err);
+          return false;
+        }
+      }
+
+      // --- UI Actions ---
+      btnRecenter.addEventListener("click", () => {
+        bridge.stepPosX = 0;
+        bridge.stepPosZ = 0;
+        bridge.stepImpulseTimeRemaining = 0;
+        if (bridge.xr8Running && window.XR8 && window.XR8.XrController) {
+          try { window.XR8.XrController.recenter(); } catch (_) {}
+        }
+        bridge.recenterRequested = true;
+      });
+
+      btnExitAr.addEventListener("click", async () => {
+        if (bridge.xrSession) {
+          const activeSession = bridge.xrSession;
+          await activeSession.end().catch(() => {});
+        }
+        returnToMenu();
+      });
+
+      startBtn.addEventListener("click", async () => {
+        bridge.userStarted = true;
+        startBtn.disabled = true;
+        startScreen.style.display = "none";
+        hudTop.style.display = "flex";
+
+        if (isMobile) {
+          const xrOk = await tryStartWebXR();
+          if (!xrOk) {
+            await requestIosMotionPermissions();
+            const slam8Ok = await tryStart8thWallSlam();
+            if (!slam8Ok) {
+              await startImuFallback();
+            }
+          }
+        } else {
+          bridge.trackingState = 0;
+          bridge.recenterRequested = true;
+        }
+      });
+
+      // --- Unity WebGL 2 Boot ---
+      const buildUrl = "Build";
+      const loaderUrl = buildUrl + "/V2.loader.js";
+      const config = {
+        arguments: [],
+        dataUrl: buildUrl + "/V2.data.unityweb",
+        frameworkUrl: buildUrl + "/V2.framework.js.unityweb",
+        codeUrl: buildUrl + "/V2.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "AR Walkthrough",
+        productVersion: "0.1.0",
+        devicePixelRatio: isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2),
+        webglContextAttributes: {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: false,
+          preserveDrawingBuffer: false,
+          powerPreference: "high-performance"
+        }
+      };
+
+      const script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = () => {
+        createUnityInstance(unityCanvas, config, (progress) => {
+          loadingFill.style.width = Math.round(progress * 100) + "%";
+        }).then(() => {
+          loadingWrap.style.display = "none";
+          startBtn.style.display = "inline-flex";
+        }).catch((msg) => {
+          loadingWrap.style.display = "none";
+          loadError.textContent = "Failed to load: " + msg;
+          loadError.style.display = "block";
+        });
+      };
+      document.body.appendChild(script);
+    })();
+  </script>
+</body>
+</html>
