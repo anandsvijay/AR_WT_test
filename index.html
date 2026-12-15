@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- This product includes the XR Engine software developed by Niantic Spatial, Inc. Copyright © 2026 Niantic Spatial, Inc. All rights reserved. Provided "AS IS" without warranty of any kind. License: https://github.com/8thwall/engine/blob/main/LICENSE -->
+<!-- Redistributed by Graphixeye IN. Includes XR Engine software developed by Niantic Spatial, Inc. Copyright © 2026 Niantic Spatial, Inc. All rights reserved. Provided "AS IS" without warranty of any kind. License: https://github.com/8thwall/engine/blob/main/LICENSE -->
 <html lang="en-us">
 <head>
   <meta charset="utf-8">
@@ -115,11 +115,17 @@
     }
 
     #xr-attribution {
-      position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 16px; right: 16px;
-      text-align: center; font-size: 11px; color: rgba(255, 244, 226, 0.55); line-height: 1.4;
+      position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); left: 16px; right: 16px;
+      text-align: center; line-height: 1.35;
     }
-    #xr-attribution a {
-      color: rgba(255, 196, 132, 0.78); text-decoration: underline;
+    #xr-attribution .dist-credit {
+      font-size: 11px; color: rgba(255, 244, 226, 0.72); letter-spacing: 0.02em;
+    }
+    #xr-attribution .xr-legal {
+      margin-top: 3px; font-size: 8.5px; color: rgba(255, 244, 226, 0.38);
+    }
+    #xr-attribution .xr-legal a {
+      color: rgba(255, 196, 132, 0.55); text-decoration: underline;
     }
   </style>
 </head>
@@ -144,8 +150,11 @@
         <div id="secure-warning">HTTPS required for mobile AR.</div>
         <div id="load-error"></div>
       </div>
-      <div id="xr-attribution" title="Copyright © 2026 Niantic Spatial, Inc. All rights reserved. Provided &quot;AS IS&quot; without warranty of any kind.">
-        XR Engine by Niantic Spatial, Inc. &middot; <a href="https://github.com/8thwall/engine/blob/main/LICENSE" target="_blank" rel="noopener">License &amp; Notice</a>
+      <div id="xr-attribution">
+        <div class="dist-credit">Redistributed by Graphixeye IN</div>
+        <div class="xr-legal" title="Copyright © 2026 Niantic Spatial, Inc. All rights reserved. Provided &quot;AS IS&quot; without warranty of any kind.">
+          XR Engine &copy; Niantic Spatial, Inc. &middot; <a href="https://github.com/8thwall/engine/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+        </div>
       </div>
     </div>
   </div>
